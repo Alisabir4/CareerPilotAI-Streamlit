@@ -257,45 +257,46 @@ except Exception:
  st.error("Secure account storage could not be reached. Check the Supabase URL and anon key configuration."); st.stop()
 if not st.session_state.get("auth_session"):
  st.markdown("<div class='page-intro'><span class='muted'>PRIVATE STUDENT WORKSPACE</span><h2>Welcome to CareerPilot AI</h2><p>Register or log in to open your private career profile.</p></div>",unsafe_allow_html=True)
-login_tab,signup_tab=st.tabs(["Log in","Create account"])
-with login_tab:
- with st.form("login_form"):
-  email=st.text_input("Email",key="login_email").strip().lower(); password=st.text_input("Password",type="password",key="login_password")
-  submitted=st.form_submit_button("Log in",type="primary",use_container_width=True)
- if submitted:
-  if not valid_email(email): st.error("Enter a valid email address.")
-  elif not password: st.error("Enter your password.")
-  else:
-   try:
-    auth=sb.auth.sign_in_with_password({"email":email,"password":password})
-    if not auth.user or not auth.session or not auth.session.access_token or not auth.session.refresh_token: raise RuntimeError("Supabase did not return a valid login session.")
-    user_id=str(auth.user.id); profile=load_profile(sb,user_id)
-    st.session_state.auth_session={"access_token":auth.session.access_token,"refresh_token":auth.session.refresh_token,"user_id":user_id}; st.session_state.profile=profile; st.session_state.profile_user_id=user_id; st.session_state.chat_history=[]; st.rerun()
-   except Exception as exc: st.error(auth_error_message(exc,"login"))
-with signup_tab:
- with st.form("signup_form"):
-  email=st.text_input("Email",key="signup_email").strip().lower(); password=st.text_input("Password (at least 8 characters)",type="password",key="signup_password"); confirm=st.text_input("Confirm password",type="password",key="signup_confirm")
-  submitted=st.form_submit_button("Create account",type="primary",use_container_width=True)
- if submitted:
-  if not valid_email(email): st.error("Enter a valid email address.")
-  elif len(password)<8: st.error("Use a password with at least 8 characters.")
-  elif password!=confirm: st.error("The passwords do not match.")
-  else:
-   try:
-    auth=sb.auth.sign_up({"email":email,"password":password})
-    if auth.user and auth.session and auth.session.access_token and auth.session.refresh_token:
-     st.success("Account created successfully! Please log in.")
-    elif auth.user and not getattr(auth.user,"identities",None):
-     st.error("An account with this email already exists. Log in instead.")
-    else:
-     st.error("Supabase created the account but returned no login session. Confirm Email must be OFF in Supabase Authentication settings. The account may already exist; try logging in before registering again.")
-   except Exception as exc: st.error(auth_error_message(exc,"signup"))
+ login_tab,signup_tab=st.tabs(["Log in","Create account"])
+ with login_tab:
+  with st.form("login_form"):
+   email=st.text_input("Email",key="login_email").strip().lower(); password=st.text_input("Password",type="password",key="login_password")
+   submitted=st.form_submit_button("Log in",type="primary",use_container_width=True)
+  if submitted:
+   if not valid_email(email): st.error("Enter a valid email address.")
+   elif not password: st.error("Enter your password.")
+   else:
+    try:
+     auth=sb.auth.sign_in_with_password({"email":email,"password":password})
+     if not auth.user or not auth.session or not auth.session.access_token or not auth.session.refresh_token: raise RuntimeError("Supabase did not return a valid login session.")
+     user_id=str(auth.user.id); profile=load_profile(sb,user_id)
+     st.session_state.auth_session={"access_token":auth.session.access_token,"refresh_token":auth.session.refresh_token,"user_id":user_id}; st.session_state.auth_user={"id":user_id,"email":str(getattr(auth.user,"email","") or "")}; st.session_state.profile=profile; st.session_state.profile_user_id=user_id; st.session_state.chat_history=[]; st.session_state.auth_success=True; st.rerun()
+    except Exception as exc: st.error(auth_error_message(exc,"login"))
+ with signup_tab:
+  with st.form("signup_form"):
+   email=st.text_input("Email",key="signup_email").strip().lower(); password=st.text_input("Password (at least 8 characters)",type="password",key="signup_password"); confirm=st.text_input("Confirm password",type="password",key="signup_confirm")
+   submitted=st.form_submit_button("Create account",type="primary",use_container_width=True)
+  if submitted:
+   if not valid_email(email): st.error("Enter a valid email address.")
+   elif len(password)<8: st.error("Use a password with at least 8 characters.")
+   elif password!=confirm: st.error("The passwords do not match.")
+   else:
+    try:
+     auth=sb.auth.sign_up({"email":email,"password":password})
+     if auth.user and auth.session and auth.session.access_token and auth.session.refresh_token:
+      st.success("Account created successfully! Please log in.")
+     elif auth.user and not getattr(auth.user,"identities",None):
+      st.error("An account with this email already exists. Log in instead.")
+     else:
+      st.error("Supabase created the account but returned no login session. Confirm Email must be OFF in Supabase Authentication settings. The account may already exist; try logging in before registering again.")
+    except Exception as exc: st.error(auth_error_message(exc,"signup"))
  st.stop()
 AUTH=st.session_state.auth_session; USER_ID=AUTH.get("user_id")
 if not USER_ID: st.session_state.pop("auth_session",None); st.error("Your login session expired. Please log in again."); st.stop()
 if st.session_state.get("profile_user_id")!=USER_ID:
  st.session_state.profile=load_profile(sb,USER_ID); st.session_state.profile_user_id=USER_ID; st.session_state.chat_history=[]
 P=normalize_profile(st.session_state.get("profile",empty_profile()))
+if st.session_state.pop("auth_success",False): st.success("Logged in successfully.")
 PAGES=[("Dashboard",":material/dashboard:","Dashboard"),("Career Guidance",":material/explore:","AI Career Guidance"),("Degree & Field Selection",":material/school:","Degree & Field Selection"),("Career Roadmaps",":material/map:","Personalized Career Roadmaps"),("CV Analyzer",":material/description:","AI CV Analyzer"),("Skill Recommendations",":material/psychology:","Skill Recommendations"),("AI Career Assistant",":material/chat:","AI Career Assistant"),("Settings",":material/settings:","My Profile")]
 with st.sidebar:
  st.markdown("<div class='brand'><span class='brand-mark'><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9'/><path d='m16.2 7.8-2.1 6.3-6.3 2.1 2.1-6.3 6.3-2.1Z'/></svg></span><span>career<span class='brand-light'>pilot</span><small>AI CAREER COMPANION</small></span></div><div class='nav-label'>WORKSPACE</div>",unsafe_allow_html=True)
@@ -308,7 +309,7 @@ with st.sidebar:
  if st.button("Log out",key="logout",use_container_width=True):
   try: sb.auth.sign_out()
   except Exception: pass
-  for key in ("auth_session","profile","profile_user_id","chat_history","page"): st.session_state.pop(key,None)
+  for key in ("auth_session","auth_user","profile","profile_user_id","chat_history","page","auth_success"): st.session_state.pop(key,None)
   st.rerun()
 page=st.session_state.page
 page_label=next((label for label,_,route in PAGES if route==page),page)

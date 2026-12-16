@@ -41,7 +41,7 @@ def save_profile(client,user_id,p):
  clean=normalize_profile(p); payload={"user_id":user_id,**clean}
  client.table("profiles").upsert(payload,on_conflict="user_id").execute()
 def normalize_profile(p):
- fixes=((r"\bb\.?\s*s\.?\s*c\.?\s*s\.?\b","BSCS (Computer Science)"),(r"\bdata\s+sc(?:ientist|intist)\b","Data Scientist"),(r"\bai\s+engineer\b","AI Engineer"))
+ fixes=((r"\bb\.?\s*s\.?\s*c\.?\s*s\.?\b\.?(?:\s*(?:\(\s*computer\s+science\s*\)|computer\s+science))*","BSCS (Computer Science)"),(r"\bdata\s+sc(?:ientist|intist)\b","Data Scientist"),(r"\bai\s+engineer\b","AI Engineer"))
  out={k:(str(p.get(k,"")).strip() if p.get(k) is not None else "") for k in ("name","education","interests","skills","goals","target_career")}
  for key in ("education","interests","skills","goals"):
   for pattern,replacement in fixes: out[key]=re.sub(pattern,replacement,out[key],flags=re.I)

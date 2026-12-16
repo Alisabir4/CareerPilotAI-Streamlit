@@ -35,7 +35,7 @@ def supabase_client():
  return client
 def load_profile(client,user_id):
  response=client.table("profiles").select("user_id,name,education,interests,skills,goals,target_career").eq("user_id",user_id).maybe_single().execute()
- row=response.data or {}
+ row=response.data if response is not None and isinstance(response.data,dict) else {}
  return normalize_profile({k:row.get(k,"") or "" for k in PROFILE_FIELDS})
 def save_profile(client,user_id,p):
  clean=normalize_profile(p); payload={"user_id":user_id,**clean}

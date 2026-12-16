@@ -223,6 +223,31 @@ footer.app-footer{display:flex;justify-content:space-between;border-top:1px soli
 if "page" not in st.session_state: st.session_state.page="Dashboard"
 if "chat_history" not in st.session_state: st.session_state.chat_history=[]
 def safe(value): return html.escape(str(value or ""),quote=True)
+def auth_error_message(exc,action):
+ message=str(getattr(exc,"message","") or str(exc) or "").strip()
+ code=str(getattr(exc,"code","") or "").lower()
+ status=getattr(exc,"status",None)
+ low=(message+" "+code).lower()
+ if any(term in low for term in ("already registered","already exists","user_already_exists","email_exists")):
+  return "An account with this email already exists. Log in instead."
+ if any(term in low for term in ("invalid login credentials","invalid_credentials","invalid password","email or password")):
+  return "Email or password is incorrect. Check both and try again."
+ if any(term in low for term in ("weak_password","password should be","password is too short","at least 8 characters")):
+  return "Choose a stronger password with at least 8 characters."
+ if any(term in low for term in ("invalid email","email_address_invalid")):
+  return "Enter a valid email address."
+ if "email_not_confirmed" in low or "email not confirmed" in low:
+  return "This account is awaiting email confirmation. Turn Confirm Email off in Supabase Auth settings, or confirm that existing account before logging in."
+ if any(term in low for term in ("rate limit","too many requests")):
+  return "Too many attempts. Wait a few minutes, then try once."
+ # Only expose a short plain-text server message; suppress structured payloads and credential-like strings.
+ message=re.sub(r"(?i)(sb_(?:secret|publishable)_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_.-]{20,}|gsk_[A-Za-z0-9_-]+|Bearer\s+\S+)","[redacted]",message)
+ if message and not re.search(r"[{}\[\]]",message) and len(message)<=220:
+  return f"Supabase {action} failed: {message}"
+ suffix=f" (HTTP {status})" if isinstance(status,int) else ""
+ return f"Supabase {action} failed{suffix}. Check the Auth settings and connection, then try again."
+def valid_email(value):
+ return bool(re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",value.strip()))
 supabase_url,supabase_anon_key=supabase_config()
 if not supabase_url or not supabase_anon_key:
  st.error("Secure accounts are not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY in Streamlit secrets or environment variables.")
@@ -238,24 +263,33 @@ with login_tab:
   email=st.text_input("Email",key="login_email").strip().lower(); password=st.text_input("Password",type="password",key="login_password")
   submitted=st.form_submit_button("Log in",type="primary",use_container_width=True)
  if submitted:
-  try:
-   auth=sb.auth.sign_in_with_password({"email":email,"password":password}); user_id=auth.user.id
-   st.session_state.auth_session={"access_token":auth.session.access_token,"refresh_token":auth.session.refresh_token,"user_id":user_id}; st.session_state.profile=load_profile(sb,user_id); st.session_state.profile_user_id=user_id; st.session_state.chat_history=[]; st.rerun()
-  except Exception: st.error("We couldn’t log you in. Check your email and password and try again.")
+  if not valid_email(email): st.error("Enter a valid email address.")
+  elif not password: st.error("Enter your password.")
+  else:
+   try:
+    auth=sb.auth.sign_in_with_password({"email":email,"password":password})
+    if not auth.user or not auth.session or not auth.session.access_token or not auth.session.refresh_token: raise RuntimeError("Supabase did not return a valid login session.")
+    user_id=str(auth.user.id); profile=load_profile(sb,user_id)
+    st.session_state.auth_session={"access_token":auth.session.access_token,"refresh_token":auth.session.refresh_token,"user_id":user_id}; st.session_state.profile=profile; st.session_state.profile_user_id=user_id; st.session_state.chat_history=[]; st.rerun()
+   except Exception as exc: st.error(auth_error_message(exc,"login"))
 with signup_tab:
  with st.form("signup_form"):
   email=st.text_input("Email",key="signup_email").strip().lower(); password=st.text_input("Password (at least 8 characters)",type="password",key="signup_password"); confirm=st.text_input("Confirm password",type="password",key="signup_confirm")
   submitted=st.form_submit_button("Create account",type="primary",use_container_width=True)
  if submitted:
-  if len(password)<8: st.error("Use a password with at least 8 characters.")
+  if not valid_email(email): st.error("Enter a valid email address.")
+  elif len(password)<8: st.error("Use a password with at least 8 characters.")
   elif password!=confirm: st.error("The passwords do not match.")
   else:
    try:
     auth=sb.auth.sign_up({"email":email,"password":password})
-    if auth.session:
-     user_id=auth.user.id; st.session_state.auth_session={"access_token":auth.session.access_token,"refresh_token":auth.session.refresh_token,"user_id":user_id}; st.session_state.profile=load_profile(sb,user_id); st.session_state.profile_user_id=user_id; st.session_state.chat_history=[]; st.rerun()
-    else: st.success("Account created. Check your email to confirm it, then log in.")
-   except Exception: st.error("We couldn’t create this account. Check the email and password requirements, then try again.")
+    if auth.user and auth.session and auth.session.access_token and auth.session.refresh_token:
+     st.success("Account created successfully! Please log in.")
+    elif auth.user and not getattr(auth.user,"identities",None):
+     st.error("An account with this email already exists. Log in instead.")
+    else:
+     st.error("Supabase created the account but returned no login session. Confirm Email must be OFF in Supabase Authentication settings. The account may already exist; try logging in before registering again.")
+   except Exception as exc: st.error(auth_error_message(exc,"signup"))
  st.stop()
 AUTH=st.session_state.auth_session; USER_ID=AUTH.get("user_id")
 if not USER_ID: st.session_state.pop("auth_session",None); st.error("Your login session expired. Please log in again."); st.stop()
